@@ -1,29 +1,40 @@
 import os
 
-from vector_similarity.benchmarks._utils import bench, gpu_sync, make_vectors, print_header, print_results, to_gpu
-from vector_similarity.core.similarity_metrics import (
-    dot_product_avx,
-    dot_product_gpu,
-    dot_product_gpu_rocm_fixed,
-    dot_product_scalar,
-)
+import numpy as np
+import simsimd
+
+from vector_similarity.benchmarks._utils import bench, make_vectors, print_header, print_results
+from vector_similarity.core.backends import get_backend
+from vector_similarity.core.cpu import dot_product_scalar, dot_product_simd
+
+BASELINE = "numba scalar (no SIMD)"
 
 
 def main():
-    accelerators = os.environ.get("CUPY_ACCELERATORS") or "none"
+    backend = get_backend()
+    params = {"backend": backend.name, "device": backend.device}
+    if backend.name in ("cuda", "rocm"):
+        params["cupy_accelerators"] = os.environ.get("CUPY_ACCELERATORS") or "none"
 
-    for n, repeats in [(50_000_000, 1), (100_000, 10_000)]:
+    # Memory-bound, cache-bound, and a typical embedding length.
+    for n, repeats in [(50_000_000, 1), (100_000, 10_000), (1_536, 10_000)]:
         a, b = make_vectors(n)
-        a_gpu, b_gpu = to_gpu(a, b)  # copied once, outside the timer
+        bytes_read = a.nbytes + b.nbytes
 
-        print_header("dot product", n=n, repeats=repeats, dtype=a.dtype, cupy_accelerators=accelerators)
+        print_header("dot product", n=n, repeats=repeats, dtype=a.dtype, **params)
         results = [
-            bench("numba scalar (no SIMD)", dot_product_scalar, a, b, repeats=repeats),
-            bench("numba fastmath (AVX2)", dot_product_avx, a, b, repeats=repeats),
-            bench("cupy", dot_product_gpu, a_gpu, b_gpu, repeats=repeats, sync=gpu_sync),
-            bench("cupy rocm_fixed (cub)", dot_product_gpu_rocm_fixed, a_gpu, b_gpu, repeats=repeats, sync=gpu_sync),
+            bench(BASELINE, dot_product_scalar, a, b, repeats=repeats, bytes_read=bytes_read),
+            bench("numba fastmath (SIMD)", dot_product_simd, a, b, repeats=repeats, bytes_read=bytes_read),
+            bench("numpy dot", np.dot, a, b, repeats=repeats, bytes_read=bytes_read),
+            bench("simsimd", simsimd.dot, a, b, repeats=repeats, bytes_read=bytes_read),
         ]
-        print_results(results)
+        if backend.dot_products:
+            a_dev, b_dev = backend.to_device(a, b)  # copied once, outside the timer
+            results += [
+                bench(name, fn, a_dev, b_dev, repeats=repeats, sync=backend.sync, bytes_read=bytes_read)
+                for name, fn in backend.dot_products.items()
+            ]
+        print_results(results, baseline=BASELINE)
 
 
 if __name__ == "__main__":

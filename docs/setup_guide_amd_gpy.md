@@ -55,8 +55,16 @@ CUPY_INSTALL_USE_HIP=1 \
 ROCM_HOME=/opt/rocm \
 HCC_AMDGPU_TARGET=gfx1032 \
 CUPY_NUM_BUILD_JOBS=$(nproc) \
-  uv pip install --reinstall --no-cache --no-binary cupy "cupy>=14.2.0"
+  uv pip install --reinstall --no-cache --no-binary cupy "cupy==14.2.0"
 ```
+
+Then install the rest of the project, keeping the build:
+
+```bash
+uv sync --extra rocm
+```
+
+**Keep CuPy pinned to `==14.2.0`.** That is the version tested here, with ROCm 10.2.0. An open range such as `>=14.2.0` picks up whatever is newest on PyPI, which may not build or run against your ROCm. The same pin is in `pyproject.toml` under the `rocm` extra. To move to another version, change it in both places, run `uv lock`, rebuild, and repeat the verification below.
 
 | Setting | What it does |
 | --- | --- |
@@ -106,21 +114,69 @@ Set `CUPY_ACCELERATORS=cub` for every run, or CuPy's reductions run about 17× s
 | `(a * b).sum()` | 58.0 ms | 3.9 ms |
 | `cp.sum(a)` | 149.0 ms | 0.94 ms |
 | `cp.ReductionKernel` dot | 65.0 ms | 65.5 ms (not affected) |
+| Hand-written `RawKernel` dot ([how to use it](#optional-custom-dot-product-kernel)) | 1.9 ms | 1.9 ms |
 
+
+## Optional: custom dot-product kernel
+
+`src/vector_similarity/extras/custom_kernel_amd_rx_6700s.py` holds a hand-written GPU kernel for the dot product. On the RX 6700S it takes 1.9 ms for 50M float32 values, about 210 GB/s, and is about twice as fast as `cp.dot` with `cub`. It does not need `CUPY_ACCELERATORS`.
+
+It has only been tested on the RX 6700S, so the project's benchmark does not include it. It may work on other AMD GPUs, especially similar RDNA 2 cards, but time it on yours before relying on it. It accepts float32 arrays only.
+
+To use it, pass two arrays that are already on the GPU:
+
+```python
+from vector_similarity.extras.custom_kernel_amd_rx_6700s import dot_product_gpu_kernel
+
+result = dot_product_gpu_kernel(a_gpu, b_gpu)
+```
+
+To compare it with CuPy's built-in dot on your GPU, run this from the project folder:
+
+```bash
+uv run --extra rocm python - <<'EOF'
+from vector_similarity.benchmarks._utils import bench, make_vectors, print_header, print_results
+from vector_similarity.core.backends import get_backend
+from vector_similarity.extras.custom_kernel_amd_rx_6700s import dot_product_gpu_kernel
+
+backend = get_backend("rocm")
+a, b = make_vectors(50_000_000)
+a_gpu, b_gpu = backend.to_device(a, b)
+
+functions = {
+    "cupy rocm_fixed (cub)": backend.dot_products["cupy rocm_fixed (cub)"],
+    "custom kernel": dot_product_gpu_kernel,
+}
+
+print_header("custom kernel", n=a.size, device=backend.device)
+for name, fn in functions.items():
+    print(f"  {name}: {fn(a_gpu, b_gpu):.3f}")  # should agree, apart from float32 rounding
+print_results(
+    [
+        bench(name, fn, a_gpu, b_gpu, sync=backend.sync, bytes_read=a.nbytes + b.nbytes)
+        for name, fn in functions.items()
+    ]
+)
+EOF
+```
 
 ## Keeping it working
 
-Normal `uv run` and `uv sync` keep the ROCm build: `uv sync --dry-run` reports "Would make no changes". These actions bring back a CUDA-only CuPy and break the import again:
+CuPy is now in the optional `rocm` extra, so always sync with `uv sync --extra rocm`. A plain `uv sync` uninstalls CuPy.
 
+These actions replace or remove the working build:
+
+- `uv sync` without `--extra rocm`
 - `uv sync --reinstall` or `uv pip install --reinstall cupy` without the build variables
 - Upgrading CuPy to a new version
 - Deleting `.venv` and recreating it
 
-After any of these, rerun the build command above. To make the build variables permanent, uv 0.13.5 (the version here) supports per-package build variables in `pyproject.toml`. This has not been tested on this project yet:
+After any of these, rerun the build command above. `pyproject.toml` already sets `CUPY_INSTALL_USE_HIP=1` for CuPy builds. This has not been tested on an AMD machine yet, so keep passing the variables explicitly. `ROCM_HOME` and `HCC_AMDGPU_TARGET` are left out of `pyproject.toml` because they differ per machine.
 
-```toml
-[tool.uv.extra-build-variables]
-cupy = { CUPY_INSTALL_USE_HIP = "1", ROCM_HOME = "/opt/rocm", HCC_AMDGPU_TARGET = "gfx1032" }
+To check that the project uses the GPU, run the benchmark with the backend set explicitly. It stops with an error if ROCm is unavailable, rather than falling back to the CPU:
+
+```bash
+VECTOR_BACKEND=rocm CUPY_ACCELERATORS=cub uv run --extra rocm python -m vector_similarity.benchmarks.similarity_metrics
 ```
 
 ## Troubleshooting and other AMD GPUs
