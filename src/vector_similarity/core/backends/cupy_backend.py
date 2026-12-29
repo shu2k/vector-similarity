@@ -1,29 +1,27 @@
+"""CuPy backend for NVIDIA (CUDA) and AMD (ROCm) GPUs.
+
+CuPy keeps its cp.cuda names on AMD, so the same code drives both. A given CuPy build
+supports only one of them, which cp.cuda.runtime.is_hip reports.
+"""
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import cupy as cp
 import numpy as np
 from cupy._core import _accelerator
-from numba import njit
+
+from vector_similarity.core.backends import Backend, BackendUnavailable
 
 
-@njit(fastmath=False)
-def dot_product_scalar(a: np.ndarray, b: np.ndarray) -> float:
-    """Plain loop. One multiply-add per instruction: no SIMD."""
-    acc = np.float32(0.0)
-    for i in range(a.shape[0]):
-        acc += a[i] * b[i]
-    return acc
+def to_device(*arrays: np.ndarray) -> list[cp.ndarray]:
+    out = [cp.asarray(a) for a in arrays]
+    sync()  # make sure the copy finished before timing starts
+    return out
 
 
-@njit(fastmath=True)
-def dot_product_avx(a: np.ndarray, b: np.ndarray) -> float:
-    """Same loop, but the compiler may reorder the additions,
-    which lets it use AVX2 (8 floats per instruction)."""
-    acc = np.float32(0.0)
-    for i in range(a.shape[0]):
-        acc += a[i] * b[i]
-    return acc
+def sync() -> None:
+    cp.cuda.Stream.null.synchronize()
 
 
 def dot_product_gpu(a: cp.ndarray, b: cp.ndarray) -> float:
@@ -66,3 +64,26 @@ def dot_product_gpu_rocm_fixed(a: cp.ndarray, b: cp.ndarray) -> float:
     """cp.dot with CUB enabled, so it is fast on ROCm without setting CUPY_ACCELERATORS."""
     with _cub_accelerators():
         return float(cp.dot(a, b))
+
+
+def create(name: str) -> Backend:
+    built_for = "rocm" if cp.cuda.runtime.is_hip else "cuda"
+    if built_for != name:
+        raise BackendUnavailable(f"{name} was requested, but the installed cupy is built for {built_for}")
+    try:
+        count = cp.cuda.runtime.getDeviceCount()
+    except cp.cuda.runtime.CUDARuntimeError as e:
+        raise BackendUnavailable(f"cupy cannot reach a {name} GPU: {e}") from e
+    if count == 0:
+        raise BackendUnavailable(f"cupy found no {name} GPU")
+
+    dot_products = {"cupy": dot_product_gpu}
+    if name == "rocm":
+        dot_products["cupy rocm_fixed (cub)"] = dot_product_gpu_rocm_fixed
+    return Backend(
+        name=name,
+        device=cp.cuda.runtime.getDeviceProperties(cp.cuda.Device().id)["name"].decode(),
+        to_device=to_device,
+        sync=sync,
+        dot_products=dot_products,
+    )

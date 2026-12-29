@@ -13,6 +13,12 @@ class BenchResult:
     median: float  # seconds per call, mediu run
     runs: int
     repeats: int
+    bytes_read: int | None = None  # input bytes read per call
+
+    @property
+    def gb_per_s(self) -> float | None:
+        """Read bandwidth of the best run, in decimal GB/s like hardware specs."""
+        return self.bytes_read / self.best / 1e9 if self.bytes_read else None
 
 
 def bench(
@@ -23,7 +29,8 @@ def bench(
     runs: int = 7,
     warmup: int = 1,
     sync: Callable[[], None] | None = None,
-):
+    bytes_read: int | None = None,
+) -> BenchResult:
     """Time fn(*args).
 
     repeats: calls inside one timed run (use many for very fast functions,
@@ -31,7 +38,8 @@ def bench(
     runs:    how many timed runs; we report best and median across them.
     warmup:  untimed calls first (JIT compile, GPU context, cache warm-up).
     sync:    called before stopping the clock. Needed for GPU code that
-             returns before the work is done, e.g. cp.cuda.Stream.null.synchronize.
+             returns before the work is done: pass the backend's sync.
+    bytes_read: input bytes one call reads, used to report GB/s.
     """
 
     for _ in range(warmup):
@@ -53,7 +61,14 @@ def bench(
 
         times.append((time.perf_counter() - t0) / repeats)
 
-    return BenchResult(name=name, best=min(times), median=statistics.median(times), runs=runs, repeats=repeats)
+    return BenchResult(
+        name=name,
+        best=min(times),
+        median=statistics.median(times),
+        runs=runs,
+        repeats=repeats,
+        bytes_read=bytes_read,
+    )
 
 
 def make_vectors(
@@ -65,23 +80,6 @@ def make_vectors(
     """Return `count` random vectors of length n on the CPU (reproducible via seed)."""
     rng = np.random.default_rng(seed)
     return [rng.standard_normal(n, dtype) for _ in range(count)]
-
-
-def to_gpu(*arrays: np.ndarray):
-    """Copy arrays to the GPU. Imported lazily so CPU-only machines still work."""
-
-    import cupy as cp
-
-    out = [cp.asarray(a) for a in arrays]
-    cp.cuda.Stream.null.synchronize()  # make sure the copy finished before timing starts
-    return out
-
-
-def gpu_sync() -> None:
-    """Pass as bench(..., sync=gpu_sync) for GPU functions."""
-    import cupy as cp
-
-    cp.cuda.Stream.null.synchronize()
 
 
 def _fmt_time(seconds: float) -> str:
@@ -110,8 +108,9 @@ def print_results(results: list[BenchResult], baseline: str | None = None) -> No
     base = next((r for r in results if r.name == baseline), ordered[-1])
 
     width = max(len(r.name) for r in results)
-    print(f"  {'impl':<{width}}  {'best':>11}  {'median':>11}  {'speedup':>8}")
-    print(f"  {'-' * width}  {'-' * 11}  {'-' * 11}  {'-' * 8}")
+    print(f"  {'impl':<{width}}  {'best':>11}  {'median':>11}  {'GB/s':>7}  {'speedup':>8}")
+    print(f"  {'-' * width}  {'-' * 11}  {'-' * 11}  {'-' * 7}  {'-' * 8}")
     for r in ordered:
         speedup = base.best / r.best
-        print(f"  {r.name:<{width}}  {_fmt_time(r.best)}  {_fmt_time(r.median)}  {speedup:7.2f}x")
+        bandwidth = "-" if r.gb_per_s is None else f"{r.gb_per_s:.1f}"
+        print(f"  {r.name:<{width}}  {_fmt_time(r.best)}  {_fmt_time(r.median)}  {bandwidth:>7}  {speedup:7.2f}x")
