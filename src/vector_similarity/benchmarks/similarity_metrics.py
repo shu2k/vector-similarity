@@ -14,6 +14,9 @@ from vector_similarity.core.cpu import (
     euclidean_distance_numpy,
     euclidean_distance_scalar,
     euclidean_distance_simd,
+    manhattan_distance_numpy,
+    manhattan_distance_scalar,
+    manhattan_distance_simd,
 )
 
 BASELINE = "numba scalar (no SIMD)"
@@ -40,6 +43,11 @@ CPU_IMPLEMENTATIONS = {
         "numba fastmath (SIMD)": euclidean_distance_simd,
         "numpy (diff + dot)": euclidean_distance_numpy,
         "simsimd": simsimd.euclidean,
+    },
+    "manhattan distance (l1)": {
+        BASELINE: manhattan_distance_scalar,
+        "numba fastmath (SIMD)": manhattan_distance_simd,
+        "numpy (sum of abs)": manhattan_distance_numpy,
     },
 }
 
