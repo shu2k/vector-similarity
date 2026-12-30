@@ -144,7 +144,7 @@ a, b = make_vectors(50_000_000)
 a_gpu, b_gpu = backend.to_device(a, b)
 
 functions = {
-    "cupy rocm_fixed (cub)": backend.implementations["dot product"]["cupy rocm_fixed (cub)"],,
+    "cupy rocm_fixed (cub)": backend.implementations["dot product"]["cupy rocm_fixed (cub)"],
     "custom kernel": dot_product_gpu_kernel,
 }
 
