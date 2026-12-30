@@ -37,6 +37,12 @@ def cosine_similarity_mlx(a: mx.array, b: mx.array) -> float:
     return mx.where(denom == 0, 0.0, dot / denom).item()
 
 
+def euclidean_distance_mlx(a: mx.array, b: mx.array) -> float:
+    """sqrt(diff·diff), with the difference computed on the GPU."""
+    diff = a - b
+    return mx.sqrt(mx.inner(diff, diff)).item()
+
+
 def create(name: str) -> Backend:
     # MLX also has CPU-only builds, which would silently time the CPU as if it were a GPU.
     if mx.default_device().type != mx.DeviceType.gpu:
@@ -52,5 +58,6 @@ def create(name: str) -> Backend:
                 "mlx inner": dot_product_mlx_inner,
             },
             "cosine similarity": {"mlx": cosine_similarity_mlx},
+            "euclidean distance (l2)": {"mlx": euclidean_distance_mlx},
         },
     )
