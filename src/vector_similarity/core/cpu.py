@@ -1,5 +1,7 @@
 """CPU implementations. No GPU imports here, so this module loads on every machine."""
 
+import math
+
 import numpy as np
 from numba import njit
 
@@ -58,3 +60,15 @@ def cosine_similarity_simd(a: np.ndarray, b: np.ndarray) -> float:
         return np.float32(0.0)  # undefined for a zero vector
 
     return dot / (np.sqrt(norm_a) * np.sqrt(norm_b))
+
+
+def cosine_similarity_numpy(a: np.ndarray, b: np.ndarray) -> float:
+    """a·b / (|a| |b|), built from three np.dot calls. No @njit: BLAS does the work."""
+    dot = np.dot(a, b)
+    norm_a = math.sqrt(np.dot(a, a))
+    norm_b = math.sqrt(np.dot(b, b))
+
+    if norm_a == 0 or norm_b == 0:
+        return np.float32(0.0)  # undefined for a zero vector
+
+    return float(dot / (norm_a * norm_b))

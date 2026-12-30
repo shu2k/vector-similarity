@@ -6,6 +6,7 @@ import simsimd
 from vector_similarity.benchmarks._utils import bench, make_vectors, print_header, print_results
 from vector_similarity.core.backends import get_backend
 from vector_similarity.core.cpu import (
+    cosine_similarity_numpy,
     cosine_similarity_scalar,
     cosine_similarity_simd,
     dot_product_scalar,
@@ -28,6 +29,7 @@ CPU_IMPLEMENTATIONS = {
     "cosine similarity": {
         BASELINE: cosine_similarity_scalar,
         "numba fastmath (SIMD)": cosine_similarity_simd,
+        "numpy (3 dots)": cosine_similarity_numpy,
         "simsimd (distance)": simsimd.cosine,
     },
 }
