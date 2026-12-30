@@ -43,6 +43,16 @@ def euclidean_distance_mlx(a: mx.array, b: mx.array) -> float:
     return mx.sqrt(mx.inner(diff, diff)).item()
 
 
+@mx.compile
+def _manhattan(a: mx.array, b: mx.array) -> mx.array:
+    return mx.sum(mx.abs(a - b))
+
+
+def manhattan_distance_mlx(a: mx.array, b: mx.array) -> float:
+    """sum(|a - b|), compiled so the three steps run as one GPU pass."""
+    return _manhattan(a, b).item()
+
+
 def create(name: str) -> Backend:
     # MLX also has CPU-only builds, which would silently time the CPU as if it were a GPU.
     if mx.default_device().type != mx.DeviceType.gpu:
@@ -59,5 +69,6 @@ def create(name: str) -> Backend:
             },
             "cosine similarity": {"mlx": cosine_similarity_mlx},
             "euclidean distance (l2)": {"mlx": euclidean_distance_mlx},
+            "manhattan distance (l1)": {"mlx": manhattan_distance_mlx},
         },
     )
