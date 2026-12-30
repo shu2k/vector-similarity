@@ -30,8 +30,8 @@ class Backend:
     to_device: Callable[..., list[Any]]
     # Blocks until all queued GPU work is done.
     sync: Callable[[], None]
-    # Label -> function(a, b). Each returns a Python float, so it waits for its own result.
-    dot_products: dict[str, Callable[[Any, Any], float]] = field(default_factory=dict)
+    # Algorithm -> label -> function(a, b). Each returns a Python float, so it waits for its own result.
+    implementations: dict[str, dict[str, Callable[[Any, Any], float]]] = field(default_factory=dict)
 
 
 def _load(name: str) -> Backend:

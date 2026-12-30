@@ -22,3 +22,39 @@ def dot_product_simd(a: np.ndarray, b: np.ndarray) -> float:
     for i in range(a.shape[0]):
         acc += a[i] * b[i]
     return acc
+
+
+@njit(fastmath=False)
+def cosine_similarity_scalar(a: np.ndarray, b: np.ndarray) -> float:
+    """Plain loop: a·b / (|a| |b|), with all three sums in one pass. No SIMD."""
+    dot = np.float32(0.0)
+    norm_a = np.float32(0.0)
+    norm_b = np.float32(0.0)
+
+    for i in range(a.shape[0]):
+        dot += a[i] * b[i]
+        norm_a += a[i] * a[i]
+        norm_b += b[i] * b[i]
+
+    if norm_a == 0.0 or norm_b == 0.0:
+        return np.float32(0.0)  # undefined for a zero vector
+
+    return dot / (np.sqrt(norm_a) * np.sqrt(norm_b))
+
+
+@njit(fastmath=True)
+def cosine_similarity_simd(a: np.ndarray, b: np.ndarray) -> float:
+    """Same loop, but the compiler may reorder the additions, which lets it use SIMD."""
+    dot = np.float32(0.0)
+    norm_a = np.float32(0.0)
+    norm_b = np.float32(0.0)
+
+    for i in range(a.shape[0]):
+        dot += a[i] * b[i]
+        norm_a += a[i] * a[i]
+        norm_b += b[i] * b[i]
+
+    if norm_a == 0.0 or norm_b == 0.0:
+        return np.float32(0.0)  # undefined for a zero vector
+
+    return dot / (np.sqrt(norm_a) * np.sqrt(norm_b))
