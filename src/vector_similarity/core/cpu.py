@@ -72,3 +72,33 @@ def cosine_similarity_numpy(a: np.ndarray, b: np.ndarray) -> float:
         return np.float32(0.0)  # undefined for a zero vector
 
     return float(dot / (norm_a * norm_b))
+
+
+@njit(fastmath=False)
+def euclidean_distance_scalar(a: np.ndarray, b: np.ndarray) -> float:
+    """Plain loop: sqrt(sum((a - b)^2)). No SIMD."""
+    acc = np.float32(0.0)
+
+    for i in range(a.shape[0]):
+        diff = a[i] - b[i]
+        acc += diff * diff
+
+    return np.sqrt(acc)
+
+
+@njit(fastmath=True)
+def euclidean_distance_simd(a: np.ndarray, b: np.ndarray) -> float:
+    """Same loop, but the compiler may reorder the additions, which lets it use SIMD."""
+    acc = np.float32(0.0)
+
+    for i in range(a.shape[0]):
+        diff = a[i] - b[i]
+        acc += diff * diff
+
+    return np.sqrt(acc)
+
+
+def euclidean_distance_numpy(a: np.ndarray, b: np.ndarray) -> float:
+    """Subtract into a temporary array, then dot it with itself."""
+    diff = a - b
+    return math.sqrt(np.dot(diff, diff))

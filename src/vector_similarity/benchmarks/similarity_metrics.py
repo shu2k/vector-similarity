@@ -11,6 +11,9 @@ from vector_similarity.core.cpu import (
     cosine_similarity_simd,
     dot_product_scalar,
     dot_product_simd,
+    euclidean_distance_numpy,
+    euclidean_distance_scalar,
+    euclidean_distance_simd,
 )
 
 BASELINE = "numba scalar (no SIMD)"
@@ -31,6 +34,12 @@ CPU_IMPLEMENTATIONS = {
         "numba fastmath (SIMD)": cosine_similarity_simd,
         "numpy (3 dots)": cosine_similarity_numpy,
         "simsimd (distance)": simsimd.cosine,
+    },
+    "euclidean distance (l2)": {
+        BASELINE: euclidean_distance_scalar,
+        "numba fastmath (SIMD)": euclidean_distance_simd,
+        "numpy (diff + dot)": euclidean_distance_numpy,
+        "simsimd": simsimd.euclidean,
     },
 }
 
