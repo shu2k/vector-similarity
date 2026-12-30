@@ -85,5 +85,5 @@ def create(name: str) -> Backend:
         device=cp.cuda.runtime.getDeviceProperties(cp.cuda.Device().id)["name"].decode(),
         to_device=to_device,
         sync=sync,
-        dot_products=dot_products,
+        implementations={"dot product": dot_products},
     )

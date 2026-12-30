@@ -27,6 +27,16 @@ def dot_product_mlx_inner(a: mx.array, b: mx.array) -> float:
     return mx.inner(a, b).item()
 
 
+def cosine_similarity_mlx(a: mx.array, b: mx.array) -> float:
+    """a·b / (|a| |b|), built from three inner products."""
+    dot = mx.inner(a, b)
+    norm_a = mx.sqrt(mx.inner(a, a))
+    norm_b = mx.sqrt(mx.inner(b, b))
+    denom = norm_a * norm_b
+
+    return mx.where(denom == 0, 0.0, dot / denom).item()
+
+
 def create(name: str) -> Backend:
     # MLX also has CPU-only builds, which would silently time the CPU as if it were a GPU.
     if mx.default_device().type != mx.DeviceType.gpu:
@@ -36,8 +46,11 @@ def create(name: str) -> Backend:
         device=str(mx.device_info().get("device_name", mx.default_device())),
         to_device=to_device,
         sync=mx.synchronize,
-        dot_products={
-            "mlx sum(a*b)": dot_product_mlx_sum,
-            "mlx inner": dot_product_mlx_inner,
+        implementations={
+            "dot product": {
+                "mlx sum(a*b)": dot_product_mlx_sum,
+                "mlx inner": dot_product_mlx_inner,
+            },
+            "cosine similarity": {"mlx": cosine_similarity_mlx},
         },
     )
