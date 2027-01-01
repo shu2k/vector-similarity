@@ -5,6 +5,8 @@ MLX is lazy: an operation only records work, and nothing runs until the result i
 time building the graph instead of the dot product.
 """
 
+from collections.abc import Callable
+
 import mlx.core as mx
 import numpy as np
 
@@ -53,6 +55,40 @@ def manhattan_distance_mlx(a: mx.array, b: mx.array) -> float:
     return _manhattan(a, b).item()
 
 
+def _batch(fn: Callable) -> Callable:
+    """Compile a batch function and run it to completion, since MLX is lazy."""
+
+    compiled = mx.compile(fn)
+
+    def run(query: mx.array, vectors: mx.array) -> mx.array:
+        scores = compiled(query, vectors)
+        mx.eval(scores)
+        return scores
+
+    return run
+
+
+@_batch
+def dot_product_batch(query: mx.array, vectors: mx.array) -> mx.array:
+    return vectors @ query
+
+
+@_batch
+def cosine_similarity_batch(query: mx.array, vectors: mx.array) -> mx.array:
+    row_norms = mx.sqrt(mx.sum(vectors * vectors, axis=1))
+    return (vectors @ query) / (row_norms * mx.sqrt(mx.inner(query, query)))
+
+
+@_batch
+def euclidean_distance_batch(query: mx.array, vectors: mx.array) -> mx.array:
+    return mx.sqrt(mx.sum(mx.square(vectors - query), axis=1))
+
+
+@_batch
+def manhattan_distance_batch(query: mx.array, vectros: mx.array) -> mx.array:
+    return mx.sum(mx.abs(vectros - query), axis=1)
+
+
 def create(name: str) -> Backend:
     # MLX also has CPU-only builds, which would silently time the CPU as if it were a GPU.
     if mx.default_device().type != mx.DeviceType.gpu:
@@ -70,5 +106,11 @@ def create(name: str) -> Backend:
             "cosine similarity": {"mlx": cosine_similarity_mlx},
             "euclidean distance (l2)": {"mlx": euclidean_distance_mlx},
             "manhattan distance (l1)": {"mlx": manhattan_distance_mlx},
+        },
+        batch_implementations={
+            "dot product": {"mlx": dot_product_batch},
+            "cosine similarity": {"mlx": cosine_similarity_batch},
+            "euclidean distance (l2)": {"mlx": euclidean_distance_batch},
+            "manhattan distance (l1)": {"mlx": manhattan_distance_batch},
         },
     )
